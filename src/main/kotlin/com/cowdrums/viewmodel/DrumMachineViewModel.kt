@@ -25,10 +25,13 @@ import com.cowdrums.model.SoundSource
 import com.cowdrums.model.StepPattern
 import com.cowdrums.model.StepVelocity
 import com.cowdrums.model.TimeSignature
+import com.cowdrums.update.DesktopAppUpdater
+import com.cowdrums.update.ReleaseUpdateInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,6 +71,14 @@ data class DrumMachineUiState(
     val externalPadFlash: Pair<DrumInstrument, Long>? = null,
     val midiDevices: List<MidiDeviceEntry> = emptyList(),
     val lastMidiActivity: String? = null,
+    val currentVersion: String = DesktopAppUpdater.currentVersion,
+    val availableUpdate: ReleaseUpdateInfo? = null,
+    val showUpdateDialog: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Float = 0f,
+    val updateDownloadDetail: String? = null,
+    val autoCheckUpdates: Boolean = DesktopAppUpdater.isAutoCheckEnabled(),
     val songMode: Boolean = false,
     val songSections: List<SongSection> = emptyList(),
     val activeSongSectionIndex: Int = 0,
@@ -139,6 +150,12 @@ class DrumMachineViewModel {
 
             // Auto-discover & connect any USB or Bluetooth MIDI controllers on startup
             midiManager.refreshAndAutoConnect(autoConnectNew = true)
+
+            // Automatic silent update check on startup (if enabled)
+            if (DesktopAppUpdater.isAutoCheckEnabled()) {
+                delay(2000L)
+                checkForUpdates(manual = false)
+            }
         }
     }
 
@@ -1075,6 +1092,141 @@ class DrumMachineViewModel {
             triggerBassNote(note)
         }
         _uiState.update { it.copy(lastMidiActivity = activity) }
+    }
+
+    // ==================== AUTO-UPDATER ====================
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_uiState.value.isCheckingUpdate) return
+        scope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingUpdate = true,
+                    statusMessage = if (manual) "Checking for CowDrums updates..." else it.statusMessage
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                DesktopAppUpdater.checkForUpdate(includeSkipped = manual)
+            }
+            result.onSuccess { info ->
+                if (info != null) {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = info,
+                            showUpdateDialog = true
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            statusMessage = if (manual) "CowDrums Desktop v${DesktopAppUpdater.currentVersion} is up to date!" else it.statusMessage
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        statusMessage = if (manual) "Update check failed: ${err.message ?: "offline"}" else it.statusMessage
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(onExitForInstall: () -> Unit) {
+        val info = _uiState.value.availableUpdate ?: return
+        if (info.downloadUrl == null) {
+            DesktopAppUpdater.openReleasePage(info.htmlUrl)
+            _uiState.update { it.copy(showUpdateDialog = false) }
+            return
+        }
+        if (_uiState.value.isDownloadingUpdate) return
+        scope.launch {
+            _uiState.update {
+                it.copy(
+                    isDownloadingUpdate = true,
+                    updateDownloadProgress = 0f,
+                    updateDownloadDetail = "Connecting to GitHub Releases..."
+                )
+            }
+            val dlResult = withContext(Dispatchers.IO) {
+                DesktopAppUpdater.downloadInstaller(info) { downloaded, total ->
+                    val pct = if (total > 0) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                    val dlMb = downloaded / (1024.0 * 1024.0)
+                    val totMb = total / (1024.0 * 1024.0)
+                    val detail = if (total > 0) {
+                        "Downloading ${(pct * 100).toInt()}% (${"%.1f".format(dlMb)} / ${"%.1f".format(totMb)} MB)"
+                    } else {
+                        "Downloading ${"%.1f".format(dlMb)} MB..."
+                    }
+                    _uiState.update {
+                        it.copy(
+                            updateDownloadProgress = pct,
+                            updateDownloadDetail = detail
+                        )
+                    }
+                }
+            }
+            dlResult.onSuccess { file ->
+                _uiState.update { it.copy(updateDownloadDetail = "Launching installer...") }
+                val launchRes = withContext(Dispatchers.IO) { DesktopAppUpdater.launchInstaller(file) }
+                launchRes.onSuccess { shouldExit ->
+                    _uiState.update {
+                        it.copy(
+                            isDownloadingUpdate = false,
+                            showUpdateDialog = false,
+                            statusMessage = "Installer launched for v${info.version}!"
+                        )
+                    }
+                    if (shouldExit) {
+                        delay(400L)
+                        onExitForInstall()
+                    }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isDownloadingUpdate = false,
+                            statusMessage = "Downloaded installer, failed to launch: ${err.message}"
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        statusMessage = "Update download failed: ${err.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        DesktopAppUpdater.setAutoCheckEnabled(enabled)
+        _uiState.update { it.copy(autoCheckUpdates = enabled) }
+    }
+
+    fun skipAvailableUpdate() {
+        val ver = _uiState.value.availableUpdate?.version
+        DesktopAppUpdater.setSkippedVersion(ver)
+        _uiState.update {
+            it.copy(
+                showUpdateDialog = false,
+                statusMessage = if (ver != null) "Skipped update v$ver" else null
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun openReleasePage() {
+        val url = _uiState.value.availableUpdate?.htmlUrl ?: DesktopAppUpdater.RELEASES_PAGE_URL
+        DesktopAppUpdater.openReleasePage(url)
     }
 
     fun clearStatusMessage() {

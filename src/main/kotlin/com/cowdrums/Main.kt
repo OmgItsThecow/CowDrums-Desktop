@@ -49,6 +49,7 @@ import com.cowdrums.model.DrumInstrument
 import com.cowdrums.ui.components.KitSoundFontSheet
 import com.cowdrums.ui.components.MidiBluetoothDialog
 import com.cowdrums.ui.components.TransportBar
+import com.cowdrums.ui.components.UpdateDialog
 import com.cowdrums.ui.screens.BassScreen
 import com.cowdrums.ui.screens.MixerScreen
 import com.cowdrums.ui.screens.PerformScreen
@@ -121,13 +122,22 @@ fun main() = application {
         }
     ) {
         CowDrumsTheme {
-            CowDrumsDesktopApp(vm)
+            CowDrumsDesktopApp(
+                vm = vm,
+                onExitForUpdate = {
+                    vm.dispose()
+                    exitApplication()
+                }
+            )
         }
     }
 }
 
 @Composable
-private fun CowDrumsDesktopApp(vm: DrumMachineViewModel) {
+private fun CowDrumsDesktopApp(
+    vm: DrumMachineViewModel,
+    onExitForUpdate: () -> Unit
+) {
     val state by vm.uiState.collectAsState()
     var activeMode by remember { mutableStateOf(CowMode.PRESETS) }
     var showMixer by remember { mutableStateOf(false) }
@@ -188,7 +198,8 @@ private fun CowDrumsDesktopApp(vm: DrumMachineViewModel) {
                     onImportSf2 = {
                         pickOpenSf2File()?.let { vm.importSoundFont(it) }
                     },
-                    onInstallVst3 = vm::installBundledVst3ToDaw
+                    onInstallVst3 = vm::installBundledVst3ToDaw,
+                    onCheckUpdates = { vm.checkForUpdates(manual = true) }
                 )
 
                 if (!showMixer) {
@@ -339,6 +350,23 @@ private fun CowDrumsDesktopApp(vm: DrumMachineViewModel) {
             onToggleDevice = vm::toggleMidiDevice,
             onOpenBluetoothSettings = vm::openBluetoothMidiSettings,
             onDismiss = { showMidiDialog = false }
+        )
+    }
+
+    val updateInfo = state.availableUpdate
+    if (state.showUpdateDialog && updateInfo != null) {
+        UpdateDialog(
+            currentVersion = state.currentVersion,
+            updateInfo = updateInfo,
+            isDownloading = state.isDownloadingUpdate,
+            downloadProgress = state.updateDownloadProgress,
+            downloadDetail = state.updateDownloadDetail,
+            autoCheckEnabled = state.autoCheckUpdates,
+            onToggleAutoCheck = vm::setAutoCheckUpdates,
+            onDownloadAndInstall = { vm.downloadAndInstallUpdate(onExitForUpdate) },
+            onSkipVersion = vm::skipAvailableUpdate,
+            onOpenReleasePage = vm::openReleasePage,
+            onDismiss = vm::dismissUpdateDialog
         )
     }
 }

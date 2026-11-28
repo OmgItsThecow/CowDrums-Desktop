@@ -67,11 +67,13 @@ fun TransportBar(
     onExportWav: () -> Unit,
     onExportMidi: () -> Unit,
     onImportSf2: () -> Unit,
-    onInstallVst3: () -> Unit
+    onInstallVst3: () -> Unit,
+    onCheckUpdates: () -> Unit
 ) {
     var showBpmDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     val hasMidiConnected = state.midiDevices.any { it.connected }
+    val hasUpdate = state.availableUpdate != null
 
     Surface(
         color = CowColors.SurfacePanel,
@@ -191,7 +193,7 @@ fun TransportBar(
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "More",
-                            tint = CowColors.TextPrimary,
+                            tint = if (hasUpdate) CowColors.AccentOrange else CowColors.TextPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -200,6 +202,20 @@ fun TransportBar(
                         onDismissRequest = { showOverflowMenu = false },
                         containerColor = CowColors.SurfaceElevated
                     ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (hasUpdate) "Update Available (v${state.availableUpdate?.version})"
+                                    else "Check for Updates (v${state.currentVersion})",
+                                    color = if (hasUpdate) CowColors.AccentOrange else CowColors.TextPrimary,
+                                    fontWeight = if (hasUpdate) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                onCheckUpdates()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("Bluetooth & USB MIDI", color = CowColors.TextPrimary) },
                             onClick = {

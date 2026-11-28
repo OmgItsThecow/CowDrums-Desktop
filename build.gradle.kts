@@ -7,11 +7,35 @@ plugins {
     kotlin("plugin.serialization") version "2.0.21"
 }
 
+val appVersion: String = (findProperty("appVersion") as? String)?.takeIf { it.isNotBlank() } ?: "1.1.0"
+
 group = "com.cowdrums"
-version = "1.0.0"
+version = appVersion
 
 kotlin {
     jvmToolchain(21)
+}
+
+val generatedVersionDir = layout.buildDirectory.dir("generated-version-resources")
+val generateVersionProperties by tasks.registering {
+    val outDir = generatedVersionDir
+    val ver = appVersion
+    outputs.dir(outDir)
+    doLast {
+        val file = outDir.get().file("cowdrums-version.properties").asFile
+        file.parentFile.mkdirs()
+        file.writeText("version=$ver\n")
+    }
+}
+
+sourceSets {
+    main {
+        resources.srcDir(generatedVersionDir)
+    }
+}
+
+tasks.named("processResources") {
+    dependsOn(generateVersionProperties)
 }
 
 dependencies {
@@ -33,7 +57,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe)
             packageName = "CowDrums Desktop"
-            packageVersion = "1.0.0"
+            packageVersion = appVersion
             description = "CowDrums Desktop — SoundFont (.sf2) Drum Machine, Bass & VST3 Plugin"
             vendor = "CowDrums"
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources-bundle"))
@@ -47,6 +71,7 @@ compose.desktop {
                 menuGroup = "CowDrums"
                 shortcut = true
                 perUserInstall = true
+                upgradeUuid = "7e5b4f1a-8c3d-4b2e-9a1f-4d6e8c2b1a90"
                 iconFile.set(project.file("src/main/resources/icon/cowdrums_icon.ico"))
             }
         }

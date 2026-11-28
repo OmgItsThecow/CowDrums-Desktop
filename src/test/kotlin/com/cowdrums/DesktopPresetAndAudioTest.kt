@@ -76,4 +76,13 @@ class DesktopPresetAndAudioTest {
         assertEquals("MThd", String(mid, 0, 4, Charsets.US_ASCII))
         assertEquals("MTrk", String(mid, 14, 4, Charsets.US_ASCII))
     }
+
+    @Test
+    fun autoUpdaterVersionComparisonWorks() {
+        assertTrue(com.cowdrums.update.DesktopAppUpdater.currentVersion.isNotBlank())
+        assertTrue(com.cowdrums.update.DesktopAppUpdater.isNewerVersion("v1.1.12", "1.1.0"))
+        assertTrue(com.cowdrums.update.DesktopAppUpdater.isNewerVersion("1.2.0", "1.1.99"))
+        assertTrue(!com.cowdrums.update.DesktopAppUpdater.isNewerVersion("v1.1.0", "1.1.0"))
+        assertTrue(!com.cowdrums.update.DesktopAppUpdater.isNewerVersion("1.0.9", "1.1.0"))
+    }
 }

@@ -1,10 +1,13 @@
-name: Build CowDrums Desktop + VST3 (Windows & Linux)
+name: Build & Release CowDrums Desktop + VST3 (Windows & Linux)
 
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+
+permissions:
+  contents: write
 
 jobs:
   build-linux:
@@ -22,7 +25,7 @@ jobs:
       - name: Install Linux JUCE VST3 & DEB Dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq fakeroot libasound2-dev libfreetype-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libgl-dev libfontconfig-dev
+          sudo apt-get install -y -qq fakeroot zip libasound2-dev libfreetype-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libgl-dev libfontconfig-dev
 
       - name: Build Native Linux VST3 Plugin (CowDrums.vst3)
         run: |
@@ -30,9 +33,10 @@ jobs:
           cmake --build vst3/build --target CowDrumsVST3_VST3 -j$(nproc)
           mkdir -p resources-bundle/linux
           cp -r vst3/build/CowDrumsVST3_artefacts/Release/VST3/CowDrums.vst3 resources-bundle/linux/
+          (cd resources-bundle/linux && zip -r ../../CowDrums-VST3-Linux.zip CowDrums.vst3)
 
       - name: Run Unit Tests & Build Linux DEB Installer (with VST3 bundled) + Standalone JAR
-        run: gradle test packageUberJarForCurrentOS packageDeb --no-daemon
+        run: gradle test packageUberJarForCurrentOS packageDeb -PappVersion="1.1.${{ github.run_number }}" --no-daemon
 
       - name: Upload Linux DEB Installer (includes CowDrums.vst3)
         uses: actions/upload-artifact@v4
@@ -44,7 +48,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: CowDrums-VST3-Linux
-          path: resources-bundle/linux/CowDrums.vst3
+          path: CowDrums-VST3-Linux.zip
 
       - name: Upload Linux Standalone JAR
         uses: actions/upload-artifact@v4
@@ -71,9 +75,10 @@ jobs:
           cmake --build vst3/build --target CowDrumsVST3_VST3 --config Release --parallel
           New-Item -ItemType Directory -Force -Path resources-bundle/windows | Out-Null
           Copy-Item -Recurse -Force vst3/build/CowDrumsVST3_artefacts/Release/VST3/CowDrums.vst3 resources-bundle/windows/
+          Compress-Archive -Path resources-bundle/windows/CowDrums.vst3 -DestinationPath CowDrums-VST3-Windows.zip -Force
 
       - name: Run Unit Tests & Build Windows MSI Installer (with VST3 bundled) + Standalone JAR
-        run: gradle test packageUberJarForCurrentOS packageMsi --no-daemon
+        run: gradle test packageUberJarForCurrentOS packageMsi -PappVersion="1.1.${{ github.run_number }}" --no-daemon
 
       - name: Upload Windows MSI Installer (includes CowDrums.vst3)
         uses: actions/upload-artifact@v4
@@ -85,10 +90,42 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: CowDrums-VST3-Windows
-          path: resources-bundle/windows/CowDrums.vst3
+          path: CowDrums-VST3-Windows.zip
 
       - name: Upload Windows Standalone JAR
         uses: actions/upload-artifact@v4
         with:
           name: CowDrums-Desktop-Windows-JAR
           path: build/compose/jars/*.jar
+
+  publish-release:
+    needs: [ build-linux, build-windows ]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download All Built Installers & VST3 Bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Publish GitHub Release for Auto-Updates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: "1.1.${{ github.run_number }}"
+        run: |
+          mkdir -p dist
+          cp release-assets/CowDrums-Desktop-Windows-MSI-with-VST3/*.msi "dist/CowDrums-Desktop-${VER}-Windows.msi"
+          cp release-assets/CowDrums-Desktop-Linux-DEB-with-VST3/*.deb "dist/CowDrums-Desktop-${VER}-Linux.deb"
+          cp release-assets/CowDrums-VST3-Windows/CowDrums-VST3-Windows.zip "dist/CowDrums-VST3-${VER}-Windows.zip"
+          cp release-assets/CowDrums-VST3-Linux/CowDrums-VST3-Linux.zip "dist/CowDrums-VST3-${VER}-Linux.zip"
+
+          COMMIT_MSG=$(git log -1 --pretty=%B)
+          gh release create "v${VER}" dist/* \
+            --title "CowDrums Desktop + VST3 v${VER}" \
+            --notes "Automated release v${VER} for Windows (.msi + VST3) and Linux (.deb + VST3).
+
+          ### Latest Changes
+          ${COMMIT_MSG}" \
+            --latest
