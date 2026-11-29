@@ -234,7 +234,7 @@ private fun CowDrumsDesktopApp(
                         Spacer(Modifier.weight(1f))
 
                         Text(
-                            text = "Right-click pad = Sound/MIDI/Pattern  ·  Space = Play  ·  F = Fill  ·  1–9 = Pads",
+                            text = com.cowdrums.i18n.AppStrings.desktopShortcutHint,
                             color = CowColors.TextMuted,
                             fontSize = 11.sp
                         )
