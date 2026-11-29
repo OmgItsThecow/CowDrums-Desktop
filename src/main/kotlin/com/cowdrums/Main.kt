@@ -301,7 +301,10 @@ private fun CowDrumsDesktopApp(
                         onClearSlot = vm::clearActiveSlot,
                         onToggleBarLength = vm::toggleBarLength,
                         onSetTimeSignature = vm::setTimeSignature,
-                        onSaveCustomPreset = vm::saveCurrentAsCustomPreset
+                        onSaveCustomPreset = vm::saveCurrentAsCustomPreset,
+                        onApplyRowFill = vm::applyRowFillPattern,
+                        onHumanizeRow = vm::humanizePadInActiveSlot,
+                        onClearRow = vm::clearPadInActiveSlot
                     )
                     CowMode.BASS -> BassScreen(
                         state = state,
