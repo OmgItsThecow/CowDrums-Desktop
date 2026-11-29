@@ -19,8 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Piano
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SettingsBluetooth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,8 +44,9 @@ import com.cowdrums.ui.theme.CowColors
 fun MidiBluetoothDialog(
     devices: List<MidiDeviceEntry>,
     lastMidiActivity: String?,
-    onRefresh: () -> Unit,
+    onScanBluetooth: () -> Unit,
     onToggleDevice: (String) -> Unit,
+    onApplySmcPadMap: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -93,31 +95,59 @@ fun MidiBluetoothDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(1.2f)
                             .clip(RoundedCornerShape(6.dp))
                             .background(CowColors.AccentOrange)
-                            .clickable { onRefresh() }
+                            .clickable { onScanBluetooth() }
                             .padding(vertical = 8.dp, horizontal = 10.dp)
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Bluetooth, contentDescription = "Scan", tint = Color.White, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Scan / Refresh", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Scan Bluetooth MIDI", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
-                            .weight(1.1f)
+                            .weight(0.95f)
                             .clip(RoundedCornerShape(6.dp))
                             .background(CowColors.SurfaceCard)
-                            .border(1.dp, CowColors.AccentOrange, RoundedCornerShape(6.dp))
+                            .border(1.dp, CowColors.BorderSubtle, RoundedCornerShape(6.dp))
                             .clickable { onOpenBluetoothSettings() }
-                            .padding(vertical = 8.dp, horizontal = 10.dp)
+                            .padding(vertical = 8.dp, horizontal = 8.dp)
                     ) {
-                        Icon(Icons.Default.Bluetooth, contentDescription = "Bluetooth", tint = CowColors.AccentOrange, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Pair Bluetooth MIDI", color = CowColors.AccentOrange, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Default.SettingsBluetooth, contentDescription = "OS Bluetooth", tint = CowColors.AccentOrange, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("OS Bluetooth", color = CowColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+
+                // 1-click M-VAVE SMC-PAD preset button
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(CowColors.SurfaceCard)
+                        .border(1.dp, CowColors.BorderSubtle, RoundedCornerShape(6.dp))
+                        .clickable { onApplySmcPadMap() }
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    Icon(Icons.Default.GridView, contentDescription = null, tint = CowColors.AccentOrange, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Apply M-VAVE SMC-PAD / GM Pad Map",
+                            color = CowColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Maps pads 1–16 (notes 36–51) cleanly to CowDrums (or right-click any pad for MIDI Learn)",
+                            color = CowColors.TextMuted,
+                            fontSize = 10.5.sp
+                        )
                     }
                 }
 
@@ -132,7 +162,7 @@ fun MidiBluetoothDialog(
                 ) {
                     Text(
                         text = if (lastMidiActivity != null) "Last MIDI Input: $lastMidiActivity"
-                        else "Hit any pad or key on your controller to test MIDI input...",
+                        else "Hit any pad on your M-VAVE SMC-PAD or controller to verify MIDI input...",
                         color = if (lastMidiActivity != null) CowColors.AccentOrange else CowColors.TextMuted,
                         fontSize = 12.sp
                     )
@@ -150,16 +180,15 @@ fun MidiBluetoothDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "No MIDI controllers detected yet.",
+                            text = "No Bluetooth or USB MIDI controllers found yet.",
                             color = CowColors.TextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Bluetooth MIDI setup (Windows & Linux):\n" +
-                                "1. Click \"Pair Bluetooth MIDI\" above and pair your BLE MIDI controller (WIDI, Korg microKEY Air, Akai, Roland, Yamaha MD-BT01, etc.).\n" +
-                                "2. Click \"Scan / Refresh\" — CowDrums auto-connects immediately!\n" +
-                                "Tip: Right-click any drum pad to use MIDI Learn and map any pad/key.",
+                            text = "Connecting M-VAVE SMC-PAD via Bluetooth:\n" +
+                                "1. Turn on your SMC-PAD (BT LED blinking) and click \"Scan Bluetooth MIDI\" above — Windows WinRT BLE-MIDI & Linux BlueZ detect it directly!\n" +
+                                "2. Click your SMC-PAD in the list to connect (or click \"OS Bluetooth\" if Windows prompts to pair first).",
                             color = CowColors.TextSecondary,
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp

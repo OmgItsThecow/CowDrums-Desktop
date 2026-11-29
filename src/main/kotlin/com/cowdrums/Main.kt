@@ -349,8 +349,9 @@ private fun CowDrumsDesktopApp(
         MidiBluetoothDialog(
             devices = state.midiDevices,
             lastMidiActivity = state.lastMidiActivity,
-            onRefresh = vm::refreshMidiDevices,
+            onScanBluetooth = vm::scanBluetoothMidi,
             onToggleDevice = vm::toggleMidiDevice,
+            onApplySmcPadMap = vm::applySmcPadMidiMap,
             onOpenBluetoothSettings = vm::openBluetoothMidiSettings,
             onDismiss = { showMidiDialog = false }
         )

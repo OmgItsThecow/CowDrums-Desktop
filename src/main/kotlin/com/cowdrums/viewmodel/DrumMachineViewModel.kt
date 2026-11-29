@@ -113,6 +113,9 @@ class DrumMachineViewModel {
         onNoteOn = { ch, note, vel -> onExternalMidiNoteOn(ch, note, vel) },
         onDevicesChanged = { devices ->
             _uiState.update { it.copy(midiDevices = devices) }
+        },
+        onStatus = { msg ->
+            _uiState.update { it.copy(statusMessage = msg) }
         }
     )
 
@@ -1051,6 +1054,41 @@ class DrumMachineViewModel {
     }
 
     // ==================== USB & BLUETOOTH MIDI CONTROLLERS ====================
+
+    fun scanBluetoothMidi() {
+        scope.launch(Dispatchers.IO) {
+            val list = midiManager.scanBluetoothMidi()
+            _uiState.update { it.copy(midiDevices = list) }
+        }
+    }
+
+    fun applySmcPadMidiMap() {
+        val smcMap = mapOf(
+            DrumInstrument.KICK to 36,
+            DrumInstrument.RIM to 37,
+            DrumInstrument.SNARE to 38,
+            DrumInstrument.CLAP to 39,
+            DrumInstrument.CHH to 42,
+            DrumInstrument.LOW_TOM to 45,
+            DrumInstrument.OHH to 46,
+            DrumInstrument.MID_TOM to 47,
+            DrumInstrument.CRASH to 49,
+            DrumInstrument.HIGH_TOM to 50,
+            DrumInstrument.RIDE to 51,
+            DrumInstrument.PERC to 44
+        )
+        _uiState.update { s ->
+            val updated = s.padConfigs.toMutableMap()
+            for ((inst, note) in smcMap) {
+                val existing = updated[inst] ?: PadConfig(chokeGroup = inst.chokeGroup, midiInputNote = inst.gmNote)
+                updated[inst] = existing.copy(midiInputNote = note)
+            }
+            s.copy(
+                padConfigs = updated,
+                statusMessage = "Applied M-VAVE SMC-PAD pad map (notes 36–51). Right-click any pad to customize."
+            )
+        }
+    }
 
     fun refreshMidiDevices() {
         scope.launch(Dispatchers.IO) {
