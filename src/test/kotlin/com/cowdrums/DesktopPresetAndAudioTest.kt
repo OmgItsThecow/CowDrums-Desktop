@@ -96,4 +96,40 @@ class DesktopPresetAndAudioTest {
         assertTrue(!com.cowdrums.update.DesktopAppUpdater.isNewerVersion("v1.1.0", "1.1.0"))
         assertTrue(!com.cowdrums.update.DesktopAppUpdater.isNewerVersion("1.0.9", "1.1.0"))
     }
+
+    @Test
+    fun masterEffectsDspAndControllerFxLayoutsWork() {
+        // 1. Every Bluetooth MIDI controller profile maps all 8 Mixer FX parameters
+        val profiles = com.cowdrums.model.MidiControllerProfiles.ALL
+        assertTrue("Expected at least 12 controller profiles", profiles.size >= 12)
+        for (p in profiles) {
+            assertEquals("Profile ${p.id} must map all 8 FX params", com.cowdrums.model.MixerEffectParam.entries.size, p.fxMappings.size)
+            for ((param, binding) in p.fxMappings) {
+                assertTrue("Unassigned FX $param on ${p.id}", binding.isAssigned)
+                assertTrue("Empty hardware label on ${p.id}/$param", binding.hardwareLabel.isNotBlank())
+            }
+        }
+
+        // 2. Real-time MasterEffectsProcessor produces clean, non-NaN stereo output with Filter, Drive, Reverb, Delay, Punch
+        val dsp = com.cowdrums.audio.MasterEffectsProcessor(44100)
+        val fx = com.cowdrums.model.MixerEffects(
+            filterCutoff = 0.55f,
+            filterResonance = 0.45f,
+            reverbMix = 0.50f,
+            delayMix = 0.45f,
+            delayFeedback = 0.55f,
+            drive = 0.40f,
+            compPunch = 0.50f,
+            masterVolume = 0.85f
+        )
+        var tailEnergy = 0.0
+        for (i in 0 until 22050) {
+            val impulse = if (i < 64) kotlin.math.sin(i * 0.25).toFloat() * 0.8f else 0f
+            dsp.processSample(impulse, impulse, fx, bpm = 120)
+            assertTrue("NaN L at $i", !dsp.outL.isNaN() && dsp.outL.isFinite())
+            assertTrue("NaN R at $i", !dsp.outR.isNaN() && dsp.outR.isFinite())
+            if (i > 2000) tailEnergy += abs(dsp.outL) + abs(dsp.outR)
+        }
+        assertTrue("Expected reverb/delay tail energy > 1.0, got $tailEnergy", tailEnergy > 1.0)
+    }
 }

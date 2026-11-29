@@ -16,6 +16,8 @@ import javax.sound.midi.ShortMessage
  */
 class DesktopMidiManager(
     private val onNoteOn: (channel: Int, note: Int, velocity: Float) -> Unit,
+    private val onControlChange: (channel: Int, cc: Int, value: Float) -> Unit = { _, _, _ -> },
+    private val onPitchBend: (channel: Int, value: Float) -> Unit = { _, _ -> },
     private val onDevicesChanged: (List<MidiDeviceEntry>) -> Unit,
     private val onStatus: (String) -> Unit = {}
 ) {
@@ -25,6 +27,8 @@ class DesktopMidiManager(
 
     private val winRtBridge = WindowsWinRtBleMidiBridge(
         onNoteOn = onNoteOn,
+        onControlChange = onControlChange,
+        onPitchBend = onPitchBend,
         onDevicesUpdated = { publishCombinedDevices() },
         onStatus = onStatus
     )
@@ -217,10 +221,20 @@ class DesktopMidiManager(
             transmitter.receiver = object : Receiver {
                 override fun send(message: MidiMessage?, timeStamp: Long) {
                     if (message is ShortMessage) {
-                        val cmd = message.command
-                        val vel = message.data2
-                        if (cmd == ShortMessage.NOTE_ON && vel > 0) {
-                            onNoteOn(message.channel, message.data1, (vel / 127f).coerceIn(0.05f, 1.0f))
+                        when (message.command) {
+                            ShortMessage.NOTE_ON -> {
+                                val vel = message.data2
+                                if (vel > 0) {
+                                    onNoteOn(message.channel, message.data1, (vel / 127f).coerceIn(0.05f, 1.0f))
+                                }
+                            }
+                            ShortMessage.CONTROL_CHANGE -> {
+                                onControlChange(message.channel, message.data1, (message.data2 / 127f).coerceIn(0f, 1f))
+                            }
+                            ShortMessage.PITCH_BEND -> {
+                                val bend14 = ((message.data2 and 0x7F) shl 7) or (message.data1 and 0x7F)
+                                onPitchBend(message.channel, (bend14 / 16383f).coerceIn(0f, 1f))
+                            }
                         }
                     }
                 }

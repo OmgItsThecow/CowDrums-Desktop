@@ -4,6 +4,7 @@ import com.cowdrums.model.BuiltInKit
 import com.cowdrums.model.ChannelMix
 import com.cowdrums.model.DrumInstrument
 import com.cowdrums.model.DrumPreset
+import com.cowdrums.model.MixerEffects
 import com.cowdrums.model.PatternSlot
 import com.cowdrums.model.SongSection
 import com.cowdrums.model.StepPattern
@@ -87,6 +88,8 @@ class DrumAudioEngine(
     private val mixerState = AtomicReference<Map<DrumInstrument, ChannelMix>>(
         DrumInstrument.ALL.associateWith { ChannelMix() }
     )
+    private val mixerEffectsState = AtomicReference(MixerEffects())
+    private val fxProcessor = MasterEffectsProcessor(SAMPLE_RATE)
     private val sequencerState = AtomicReference<SequencerSnapshot?>(null)
 
     private val metroAccent = BuiltInKitSynthesizer.renderMetronomeClick(accent = true)
@@ -147,6 +150,10 @@ class DrumAudioEngine(
 
     fun setMixerState(mix: Map<DrumInstrument, ChannelMix>) {
         mixerState.set(mix)
+    }
+
+    fun setMixerEffects(fx: MixerEffects) {
+        mixerEffectsState.set(fx)
     }
 
     fun updateSequencerState(snapshot: SequencerSnapshot) {
@@ -319,8 +326,10 @@ class DrumAudioEngine(
                         v.position += v.pitchRate
                     }
 
-                    val l = (tanh(outL * 0.85) * 32767.0).toInt().coerceIn(-32768, 32767)
-                    val r = (tanh(outR * 0.85) * 32767.0).toInt().coerceIn(-32768, 32767)
+                    val fx = mixerEffectsState.get()
+                    fxProcessor.processSample(outL, outR, fx, snap?.bpm ?: 120)
+                    val l = (tanh(fxProcessor.outL.toDouble()) * 32767.0).toInt().coerceIn(-32768, 32767)
+                    val r = (tanh(fxProcessor.outR.toDouble()) * 32767.0).toInt().coerceIn(-32768, 32767)
                     val bo = frame * 4
                     byteBuffer[bo] = (l and 0xFF).toByte()
                     byteBuffer[bo + 1] = ((l shr 8) and 0xFF).toByte()

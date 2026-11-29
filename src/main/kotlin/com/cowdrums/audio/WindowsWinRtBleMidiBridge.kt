@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class WindowsWinRtBleMidiBridge(
     private val onNoteOn: (channel: Int, note: Int, velocity: Float) -> Unit,
+    private val onControlChange: (channel: Int, cc: Int, value: Float) -> Unit = { _, _, _ -> },
+    private val onPitchBend: (channel: Int, value: Float) -> Unit = { _, _ -> },
     private val onDevicesUpdated: (List<MidiDeviceEntry>) -> Unit,
     private val onStatus: (String) -> Unit
 ) {
@@ -66,6 +68,23 @@ class WindowsWinRtBleMidiBridge(
                                         if (vel > 0) {
                                             onNoteOn(ch, note, (vel / 127f).coerceIn(0.05f, 1.0f))
                                         }
+                                    }
+                                }
+                                line.startsWith("CC|") -> {
+                                    val parts = line.split('|')
+                                    if (parts.size >= 4) {
+                                        val ch = parts[1].toIntOrNull() ?: 0
+                                        val cc = parts[2].toIntOrNull() ?: continue
+                                        val v = parts[3].toIntOrNull() ?: continue
+                                        onControlChange(ch, cc, (v / 127f).coerceIn(0f, 1f))
+                                    }
+                                }
+                                line.startsWith("PB|") -> {
+                                    val parts = line.split('|')
+                                    if (parts.size >= 3) {
+                                        val ch = parts[1].toIntOrNull() ?: 0
+                                        val bend = parts[2].toIntOrNull() ?: continue
+                                        onPitchBend(ch, (bend / 16383f).coerceIn(0f, 1f))
                                     }
                                 }
                                 line == "DEV_BEGIN" -> pending.clear()
@@ -344,6 +363,16 @@ class WindowsWinRtBleMidiBridge(
                                 var noteOn = e.Message as MidiNoteOnMessage;
                                 if (noteOn != null && noteOn.Velocity > 0) {
                                     Emit("NOTE|" + noteOn.Channel + "|" + noteOn.Note + "|" + noteOn.Velocity);
+                                    return;
+                                }
+                                var cc = e.Message as MidiControlChangeMessage;
+                                if (cc != null) {
+                                    Emit("CC|" + cc.Channel + "|" + cc.Controller + "|" + cc.ControlValue);
+                                    return;
+                                }
+                                var pb = e.Message as MidiPitchBendChangeMessage;
+                                if (pb != null) {
+                                    Emit("PB|" + pb.Channel + "|" + pb.Bend);
                                 }
                             };
                             lock (_lock) { _openWinRtPorts[id] = port; }
@@ -405,7 +434,7 @@ class WindowsWinRtBleMidiBridge(
                             _openBleDevices[id] = bleDev;
                             _openBleChars[id] = midiChar;
                         }
-                        Emit("STATUS|Connected Direct BLE-MIDI: " + bleDev.Name + " — tap pads to play!");
+                        Emit("STATUS|Connected Direct BLE-MIDI: " + bleDev.Name + " — tap pads or twist knobs!");
                         PublishDevices();
                     } catch (Exception ex) {
                         Emit("STATUS|Bluetooth MIDI connect error: " + ex.Message);
@@ -450,7 +479,20 @@ class WindowsWinRtBleMidiBridge(
                             int vel = packet[i + 1] & 0x7F;
                             i += 2;
                             if (vel > 0) Emit("NOTE|" + ch + "|" + note + "|" + vel);
-                        } else if (st == 0x80 || st == 0xA0 || st == 0xB0 || st == 0xE0) {
+                        } else if (st == 0xB0) {
+                            if (i + 1 >= n) break;
+                            int cc = packet[i] & 0x7F;
+                            int val = packet[i + 1] & 0x7F;
+                            i += 2;
+                            Emit("CC|" + ch + "|" + cc + "|" + val);
+                        } else if (st == 0xE0) {
+                            if (i + 1 >= n) break;
+                            int lsb = packet[i] & 0x7F;
+                            int msb = packet[i + 1] & 0x7F;
+                            i += 2;
+                            int bend14 = (msb << 7) | lsb;
+                            Emit("PB|" + ch + "|" + bend14);
+                        } else if (st == 0x80 || st == 0xA0) {
                             if (i + 1 >= n) break;
                             i += 2;
                         } else if (st == 0xC0 || st == 0xD0) {
