@@ -19,9 +19,9 @@ import kotlin.math.abs
 class DesktopPresetAndAudioTest {
 
     @Test
-    fun all100PresetsAreUniqueAndCategorized() {
+    fun all103PresetsAreUniqueAndCategorized() {
         val presets = PresetLibrary.builtInPresets
-        assertEquals("Expected 100 built-in presets", 100, presets.size)
+        assertEquals("Expected 103 built-in presets", 103, presets.size)
         assertEquals("IDs must be unique", presets.size, presets.map { it.id }.toSet().size)
         for (p in presets) {
             assertTrue("Missing subcategory on ${p.id}", p.subcategory.isNotBlank())
@@ -33,13 +33,13 @@ class DesktopPresetAndAudioTest {
     }
 
     @Test
-    fun bundledSf2ResourceLoadsAll10DrumKitsAnd8BassPresets() {
+    fun bundledSf2ResourceLoadsAllDrumKitsAndBassPresets() {
         val stream = javaClass.getResourceAsStream("/soundfonts/GeneralUser_GS_Drums.sf2")
         assertNotNull("Bundled SF2 resource missing from classpath", stream)
         val bytes = stream!!.use { it.readBytes() }
 
         val presets = SoundFont2Parser.listPresets(bytes)
-        assertEquals(30, presets.size)
+        assertEquals(31, presets.size)
 
         for (kit in BuiltInKit.entries) {
             val samples = SoundFont2Parser.loadKitSamples(bytes, bank = 128, preset = kit.sf2Preset, applyLoFi = kit.applyLoFiFilter)

@@ -35,7 +35,8 @@ const std::array<KitInfo, CowDrumsProcessor::NUM_KITS> CowDrumsProcessor::BUILTI
     {"61. MODERN TRAP / 808", 61},
     {"62. VINTAGE 70S FUNK", 62},
     {"63. AFRO-CUBAN / LATIN", 63},
-    {"64. MODERN METAL / DJENT", 64}
+    {"64. MODERN METAL / DJENT", 64},
+    {"65. LINNDRUM SYNTHWAVE", 65}
 }};
 
 const std::vector<GmSoundInfo>& CowDrumsProcessor::getGmSoundCatalog() {
@@ -875,6 +876,7 @@ int CowDrumsProcessor::kitNameToIndex(const juce::String& name) {
     if (name == "VINTAGE_FUNK") return 17;
     if (name == "AFRO_LATIN") return 18;
     if (name == "MODERN_METAL") return 19;
+    if (name == "LINN_SYNTHWAVE") return 20;
     return 1;
 }
 
