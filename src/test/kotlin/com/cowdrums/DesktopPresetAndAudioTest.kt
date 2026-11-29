@@ -52,9 +52,20 @@ class DesktopPresetAndAudioTest {
         }
 
         for (bp in BassPreset.entries) {
-            val notes = SoundFont2Parser.loadBassNotes(bytes, bank = bp.bank, preset = bp.gmProgram, midiRange = 36..47)
-            assertEquals(12, notes.size)
+            val notes = SoundFont2Parser.loadBassNotes(bytes, bank = bp.bank, preset = bp.gmProgram, midiRange = 24..59)
+            assertEquals("Bass $bp missing notes", 36, notes.size)
             assertTrue("Bass $bp C2 too short", notes[36]!!.size > 2000)
+            for (m in 24..58) {
+                val a = notes[m]!!
+                val b = notes[m + 1]!!
+                val compareLen = minOf(a.size, b.size, 4096)
+                var maxDiff = 0f
+                for (i in 0 until compareLen) {
+                    val d = abs(a[i] - b[i])
+                    if (d > maxDiff) maxDiff = d
+                }
+                assertTrue("Bass $bp notes $m and ${m + 1} produced identical audio (pitch clamped!)", maxDiff > 0.02f)
+            }
         }
     }
 
