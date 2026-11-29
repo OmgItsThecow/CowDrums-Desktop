@@ -31,7 +31,11 @@ const std::array<KitInfo, CowDrumsProcessor::NUM_KITS> CowDrumsProcessor::BUILTI
     {"57. 80S SYNTHWAVE", 57},
     {"58. REGGAE / DUB", 58},
     {"59. TECHNO / PSY 909", 59},
-    {"60. BOOM-BAP MPC", 60}
+    {"60. BOOM-BAP MPC", 60},
+    {"61. MODERN TRAP / 808", 61},
+    {"62. VINTAGE 70S FUNK", 62},
+    {"63. AFRO-CUBAN / LATIN", 63},
+    {"64. MODERN METAL / DJENT", 64}
 }};
 
 const std::vector<GmSoundInfo>& CowDrumsProcessor::getGmSoundCatalog() {
@@ -867,6 +871,10 @@ int CowDrumsProcessor::kitNameToIndex(const juce::String& name) {
     if (name == "REGGAE_DUB") return 13;
     if (name == "TECHNO_PSY") return 14;
     if (name == "BOOM_BAP") return 15;
+    if (name == "TRAP_808") return 16;
+    if (name == "VINTAGE_FUNK") return 17;
+    if (name == "AFRO_LATIN") return 18;
+    if (name == "MODERN_METAL") return 19;
     return 1;
 }
 
