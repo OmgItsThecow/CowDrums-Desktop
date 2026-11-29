@@ -154,9 +154,9 @@ private fun CowDrumsDesktopApp(
     }
 
     val headerTitle = when {
-        showMixer -> "Mixer"
-        activeMode == CowMode.SONG -> "Song"
-        activeMode == CowMode.PRESETS -> "Presets"
+        showMixer -> com.cowdrums.i18n.AppStrings.mixer
+        activeMode == CowMode.SONG -> com.cowdrums.i18n.AppStrings.song
+        activeMode == CowMode.PRESETS -> com.cowdrums.i18n.AppStrings.presets
         else -> state.activePreset.name
     }
 
@@ -199,7 +199,8 @@ private fun CowDrumsDesktopApp(
                         pickOpenSf2File()?.let { vm.importSoundFont(it) }
                     },
                     onInstallVst3 = vm::installBundledVst3ToDaw,
-                    onCheckUpdates = { vm.checkForUpdates(manual = true) }
+                    onCheckUpdates = { vm.checkForUpdates(manual = true) },
+                    onToggleLanguage = vm::toggleLanguage
                 )
 
                 if (!showMixer) {
@@ -348,10 +349,11 @@ private fun CowDrumsDesktopApp(
     if (showMidiDialog) {
         MidiBluetoothDialog(
             devices = state.midiDevices,
+            selectedProfileId = state.selectedMidiProfileId,
             lastMidiActivity = state.lastMidiActivity,
             onScanBluetooth = vm::scanBluetoothMidi,
             onToggleDevice = vm::toggleMidiDevice,
-            onApplySmcPadMap = vm::applySmcPadMidiMap,
+            onApplyProfile = vm::applyMidiControllerProfile,
             onOpenBluetoothSettings = vm::openBluetoothMidiSettings,
             onDismiss = { showMidiDialog = false }
         )

@@ -8,6 +8,8 @@ import com.cowdrums.audio.SoundFont2Parser
 import com.cowdrums.audio.WavSampleLoader
 import com.cowdrums.data.CowDrumsRepository
 import com.cowdrums.data.PresetLibrary
+import com.cowdrums.i18n.AppLanguage
+import com.cowdrums.i18n.AppStrings
 import com.cowdrums.model.BassPreset
 import com.cowdrums.model.BuiltInKit
 import com.cowdrums.model.ChannelMix
@@ -16,6 +18,7 @@ import com.cowdrums.model.DrumInstrument
 import com.cowdrums.model.DrumPreset
 import com.cowdrums.model.GmDrumCatalog
 import com.cowdrums.model.LoadedSoundFont
+import com.cowdrums.model.MidiControllerProfiles
 import com.cowdrums.model.MidiDeviceEntry
 import com.cowdrums.model.NoteRepeatRate
 import com.cowdrums.model.PadConfig
@@ -70,7 +73,9 @@ data class DrumMachineUiState(
     val midiLearnInstrument: DrumInstrument? = null,
     val externalPadFlash: Pair<DrumInstrument, Long>? = null,
     val midiDevices: List<MidiDeviceEntry> = emptyList(),
+    val selectedMidiProfileId: String = "mvave_smc_pad",
     val lastMidiActivity: String? = null,
+    val language: AppLanguage = AppStrings.current,
     val currentVersion: String = DesktopAppUpdater.currentVersion,
     val availableUpdate: ReleaseUpdateInfo? = null,
     val showUpdateDialog: Boolean = false,
@@ -1062,33 +1067,38 @@ class DrumMachineViewModel {
         }
     }
 
-    fun applySmcPadMidiMap() {
-        val smcMap = mapOf(
-            DrumInstrument.KICK to 36,
-            DrumInstrument.RIM to 37,
-            DrumInstrument.SNARE to 38,
-            DrumInstrument.CLAP to 39,
-            DrumInstrument.CHH to 42,
-            DrumInstrument.LOW_TOM to 45,
-            DrumInstrument.OHH to 46,
-            DrumInstrument.MID_TOM to 47,
-            DrumInstrument.CRASH to 49,
-            DrumInstrument.HIGH_TOM to 50,
-            DrumInstrument.RIDE to 51,
-            DrumInstrument.PERC to 44
-        )
+    fun toggleLanguage() {
+        val next = if (_uiState.value.language == AppLanguage.EN) AppLanguage.ES else AppLanguage.EN
+        AppStrings.current = next
+        _uiState.update {
+            it.copy(
+                language = next,
+                statusMessage = if (next == AppLanguage.ES) "Idioma cambiado a Español" else "Language switched to English"
+            )
+        }
+    }
+
+    fun applyMidiControllerProfile(profileId: String) {
+        val profile = MidiControllerProfiles.findById(profileId) ?: return
         _uiState.update { s ->
             val updated = s.padConfigs.toMutableMap()
-            for ((inst, note) in smcMap) {
+            for ((inst, note) in profile.padNoteMap) {
                 val existing = updated[inst] ?: PadConfig(chokeGroup = inst.chokeGroup, midiInputNote = inst.gmNote)
                 updated[inst] = existing.copy(midiInputNote = note)
             }
             s.copy(
                 padConfigs = updated,
-                statusMessage = "Applied M-VAVE SMC-PAD pad map (notes 36–51). Right-click any pad to customize."
+                selectedMidiProfileId = profile.id,
+                statusMessage = if (AppStrings.isEs) {
+                    "Perfil aplicado: ${profile.brand} ${profile.model}"
+                } else {
+                    "Applied profile: ${profile.brand} ${profile.model}"
+                }
             )
         }
     }
+
+    fun applySmcPadMidiMap() = applyMidiControllerProfile("mvave_smc_pad")
 
     fun refreshMidiDevices() {
         scope.launch(Dispatchers.IO) {
