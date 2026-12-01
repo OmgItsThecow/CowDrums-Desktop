@@ -37,9 +37,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -56,8 +60,6 @@ data class DrumMachineUiState(
     val bpm: Int = PresetLibrary.builtInPresets.first().bpm,
     val swing: Float = PresetLibrary.builtInPresets.first().swing,
     val isPlaying: Boolean = false,
-    val currentStep: Int = -1,
-    val currentBar: Int = 0,
     val fillActive: Boolean = false,
     val autoFillEvery4Bars: Boolean = false,
     val metronomeEnabled: Boolean = false,
@@ -77,10 +79,8 @@ data class DrumMachineUiState(
         PadConfig(chokeGroup = it.chokeGroup, midiInputNote = it.gmNote)
     },
     val midiLearnInstrument: DrumInstrument? = null,
-    val externalPadFlash: Pair<DrumInstrument, Long>? = null,
     val midiDevices: List<MidiDeviceEntry> = emptyList(),
     val selectedMidiProfileId: String = "mvave_smc_pad",
-    val lastMidiActivity: String? = null,
     val language: AppLanguage = AppStrings.current,
     val currentVersion: String = DesktopAppUpdater.currentVersion,
     val availableUpdate: ReleaseUpdateInfo? = null,
@@ -107,17 +107,31 @@ class DrumMachineViewModel {
     private val _uiState = MutableStateFlow(DrumMachineUiState())
     val uiState: StateFlow<DrumMachineUiState> = _uiState.asStateFlow()
 
+    private val _playbackStep = MutableStateFlow(-1)
+    val playbackStep: StateFlow<Int> = _playbackStep.asStateFlow()
+
+    private val _midiActivity = MutableStateFlow<String?>(null)
+    val midiActivity: StateFlow<String?> = _midiActivity.asStateFlow()
+
+    private val _padFlashEvents = MutableSharedFlow<DrumInstrument>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val padFlashEvents: SharedFlow<DrumInstrument> = _padFlashEvents.asSharedFlow()
+
     private val tapTimestamps = ArrayDeque<Long>(6)
 
-    private val audioEngine = DrumAudioEngine { step, bar, activeSlot, fillActive, songIdx ->
-        _uiState.update { state ->
-            state.copy(
-                currentStep = step,
-                currentBar = bar,
-                playingSlot = activeSlot,
-                fillActive = fillActive,
-                activeSongSectionIndex = songIdx
-            )
+    private val audioEngine = DrumAudioEngine { step, _, activeSlot, fillActive, songIdx ->
+        _playbackStep.value = step
+        val cur = _uiState.value
+        if (cur.playingSlot != activeSlot || cur.fillActive != fillActive || cur.activeSongSectionIndex != songIdx) {
+            _uiState.update { state ->
+                state.copy(
+                    playingSlot = activeSlot,
+                    fillActive = fillActive,
+                    activeSongSectionIndex = songIdx
+                )
+            }
         }
     }
 
@@ -210,11 +224,13 @@ class DrumMachineViewModel {
     fun togglePlay() {
         val next = !_uiState.value.isPlaying
         _uiState.update { it.copy(isPlaying = next) }
+        if (!next) _playbackStep.value = -1
         audioEngine.setPlaying(next, restart = next)
     }
 
     fun stopPlayback() {
         _uiState.update { it.copy(isPlaying = false, fillActive = false) }
+        _playbackStep.value = -1
         audioEngine.setPlaying(false)
     }
 
@@ -303,6 +319,7 @@ class DrumMachineViewModel {
 
     fun triggerPad(instrument: DrumInstrument, velocity: Float = 0.92f) {
         audioEngine.triggerPad(instrument, velocity)
+        _padFlashEvents.tryEmit(instrument)
         val state = _uiState.value
         if (state.liveRecordEnabled && state.isPlaying && !state.songMode) {
             val step = audioEngine.currentStep()
@@ -1233,6 +1250,7 @@ class DrumMachineViewModel {
         hwLabel: String
     ) {
         val state = _uiState.value
+        _midiActivity.value = activity
         val learnParam = state.midiLearnFxParam
         if (learnParam != null) {
             val updatedBindings = state.fxMidiBindings.toMutableMap()
@@ -1245,7 +1263,6 @@ class DrumMachineViewModel {
                     fxMidiBindings = updatedBindings,
                     mixerEffects = updatedFx,
                     midiLearnFxParam = null,
-                    lastMidiActivity = activity,
                     statusMessage = if (AppStrings.isEs) "Mapeado $hwLabel → $pLabel" else "Mapped $hwLabel → $pLabel"
                 )
             }
@@ -1261,15 +1278,10 @@ class DrumMachineViewModel {
             for (param in matchedParams) {
                 nextFx = nextFx.withParam(param, normalizedValue)
             }
-            audioEngine.setMixerEffects(nextFx)
-            _uiState.update {
-                it.copy(
-                    mixerEffects = nextFx,
-                    lastMidiActivity = activity
-                )
+            if (nextFx != state.mixerEffects) {
+                audioEngine.setMixerEffects(nextFx)
+                _uiState.update { it.copy(mixerEffects = nextFx) }
             }
-        } else {
-            _uiState.update { it.copy(lastMidiActivity = activity) }
         }
     }
 
@@ -1277,18 +1289,13 @@ class DrumMachineViewModel {
         val state = _uiState.value
         val velInt = (velocity * 127f).toInt().coerceIn(1, 127)
         val activity = "Ch ${channel + 1} · ${GmDrumCatalog.midiNoteLabel(note)} · Vel $velInt"
+        _midiActivity.value = activity
 
         // 1. Check MIDI Learn first
         val learnTarget = state.midiLearnInstrument
         if (learnTarget != null) {
             setPadMidiInputNote(learnTarget, note)
             triggerPad(learnTarget, velocity)
-            _uiState.update {
-                it.copy(
-                    lastMidiActivity = activity,
-                    externalPadFlash = learnTarget to System.currentTimeMillis()
-                )
-            }
             return
         }
 
@@ -1302,12 +1309,6 @@ class DrumMachineViewModel {
             for (inst in matchedPads) {
                 triggerPad(inst, velocity)
             }
-            _uiState.update {
-                it.copy(
-                    lastMidiActivity = activity,
-                    externalPadFlash = matchedPads.first() to System.currentTimeMillis()
-                )
-            }
             return
         }
 
@@ -1315,12 +1316,6 @@ class DrumMachineViewModel {
         val alias = DrumInstrument.ALL.firstOrNull { note in it.fallbackGmNotes }
         if (alias != null) {
             triggerPad(alias, velocity)
-            _uiState.update {
-                it.copy(
-                    lastMidiActivity = activity,
-                    externalPadFlash = alias to System.currentTimeMillis()
-                )
-            }
             return
         }
 
@@ -1328,7 +1323,6 @@ class DrumMachineViewModel {
         if (note in 24..59) {
             triggerBassNote(note)
         }
-        _uiState.update { it.copy(lastMidiActivity = activity) }
     }
 
     // ==================== AUTO-UPDATER ====================

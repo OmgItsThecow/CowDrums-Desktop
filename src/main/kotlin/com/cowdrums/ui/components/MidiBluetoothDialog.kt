@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,12 +47,13 @@ import com.cowdrums.i18n.AppStrings
 import com.cowdrums.model.MidiControllerProfiles
 import com.cowdrums.model.MidiDeviceEntry
 import com.cowdrums.ui.theme.CowColors
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun MidiBluetoothDialog(
     devices: List<MidiDeviceEntry>,
     selectedProfileId: String,
-    lastMidiActivity: String?,
+    midiActivityFlow: StateFlow<String?>,
     onScanBluetooth: () -> Unit,
     onToggleDevice: (String) -> Unit,
     onApplyProfile: (String) -> Unit,
@@ -112,9 +114,9 @@ fun MidiBluetoothDialog(
                             .clickable { onScanBluetooth() }
                             .padding(vertical = 8.dp, horizontal = 10.dp)
                     ) {
-                        Icon(Icons.Default.Bluetooth, contentDescription = "Scan", tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Bluetooth, contentDescription = "Scan", tint = CowColors.OnAccent, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(AppStrings.scanBtMidi, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(AppStrings.scanBtMidi, color = CowColors.OnAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
 
                     Row(
@@ -164,7 +166,7 @@ fun MidiBluetoothDialog(
                         ) {
                             Text(
                                 text = brand,
-                                color = if (active) Color.White else CowColors.TextSecondary,
+                                color = if (active) CowColors.OnAccent else CowColors.TextSecondary,
                                 fontSize = 11.5.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                             )
@@ -223,21 +225,7 @@ fun MidiBluetoothDialog(
                 }
 
                 // Live MIDI activity bar
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(CowColors.SurfaceCard)
-                        .border(1.dp, CowColors.BorderSubtle, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = if (lastMidiActivity != null) "${AppStrings.lastMidiInput}: $lastMidiActivity"
-                        else AppStrings.hitPadToTest,
-                        color = if (lastMidiActivity != null) CowColors.AccentOrange else CowColors.TextMuted,
-                        fontSize = 11.5.sp
-                    )
-                }
+                MidiActivityMonitorBox(midiActivityFlow)
 
                 HorizontalDivider(color = CowColors.BorderSubtle)
 
@@ -304,5 +292,25 @@ fun MidiBluetoothDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MidiActivityMonitorBox(midiActivityFlow: StateFlow<String?>) {
+    val lastMidiActivity by midiActivityFlow.collectAsState()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(CowColors.SurfaceCard)
+            .border(1.dp, CowColors.BorderSubtle, RoundedCornerShape(6.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = if (lastMidiActivity != null) "${AppStrings.lastMidiInput}: $lastMidiActivity"
+            else AppStrings.hitPadToTest,
+            color = if (lastMidiActivity != null) CowColors.AccentGreen else CowColors.TextMuted,
+            fontSize = 11.5.sp
+        )
     }
 }

@@ -219,13 +219,13 @@ private fun CowDrumsDesktopApp(
                                 modifier = Modifier
                                     .size(width = 48.dp, height = 40.dp)
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (selected) CowColors.AccentOrange else Color.Transparent)
+                                    .background(if (selected) CowColors.AccentGreen else Color.Transparent)
                                     .clickable { activeMode = mode }
                             ) {
                                 Icon(
                                     imageVector = mode.icon,
                                     contentDescription = mode.title,
-                                    tint = if (selected) Color.White else CowColors.TextPrimary,
+                                    tint = if (selected) CowColors.OnAccent else CowColors.TextPrimary,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -251,6 +251,7 @@ private fun CowDrumsDesktopApp(
             if (showMixer) {
                 MixerScreen(
                     state = state,
+                    midiActivityFlow = vm.midiActivity,
                     onUpdateChannel = vm::updateChannelMix,
                     onAudition = { inst -> vm.triggerPad(inst, 0.9f) },
                     onResetMixer = vm::resetMixer,
@@ -280,6 +281,8 @@ private fun CowDrumsDesktopApp(
                     )
                     CowMode.PADS -> PerformScreen(
                         state = state,
+                        stepFlow = vm.playbackStep,
+                        padFlashEvents = vm.padFlashEvents,
                         onTriggerPad = vm::triggerPad,
                         onSelectSlot = vm::selectSlot,
                         onTriggerFill = vm::triggerFill,
@@ -306,6 +309,7 @@ private fun CowDrumsDesktopApp(
                     )
                     CowMode.SEQUENCER -> SequencerScreen(
                         state = state,
+                        stepFlow = vm.playbackStep,
                         onSelectSlot = vm::selectSlot,
                         onCycleStep = vm::cycleStep,
                         onAuditionInstrument = { inst -> vm.triggerPad(inst, 0.9f) },
@@ -319,6 +323,7 @@ private fun CowDrumsDesktopApp(
                     )
                     CowMode.BASS -> BassScreen(
                         state = state,
+                        stepFlow = vm.playbackStep,
                         onTriggerBassNote = vm::triggerBassNote,
                         onSelectBassPreset = vm::selectBassPreset,
                         onStepBassPreset = vm::stepBassPreset,
@@ -360,7 +365,7 @@ private fun CowDrumsDesktopApp(
         MidiBluetoothDialog(
             devices = state.midiDevices,
             selectedProfileId = state.selectedMidiProfileId,
-            lastMidiActivity = state.lastMidiActivity,
+            midiActivityFlow = vm.midiActivity,
             onScanBluetooth = vm::scanBluetoothMidi,
             onToggleDevice = vm::toggleMidiDevice,
             onApplyProfile = vm::applyMidiControllerProfile,
