@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -206,29 +207,34 @@ private fun CowDrumsDesktopApp(
                             .fillMaxWidth()
                             .background(CowColors.BgDark)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CowMode.entries.forEach { mode ->
-                            val selected = activeMode == mode
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(width = 48.dp, height = 40.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (selected) CowColors.AccentGreen else Color.Transparent)
-                                    .clickable { activeMode = mode }
-                            ) {
-                                Icon(
-                                    imageVector = mode.icon,
-                                    contentDescription = mode.title,
-                                    tint = if (selected) CowColors.OnAccent else CowColors.TextPrimary,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CowMode.entries.forEach { mode ->
+                                val selected = activeMode == mode
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) CowColors.AccentGreen else Color.Transparent)
+                                        .clickable { activeMode = mode }
+                                ) {
+                                    Icon(
+                                        imageVector = mode.icon,
+                                        contentDescription = mode.title,
+                                        tint = if (selected) CowColors.OnAccent else CowColors.TextPrimary,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
                             }
                         }
-
-                        Spacer(Modifier.weight(1f))
 
                         Text(
                             text = com.cowdrums.i18n.AppStrings.desktopShortcutHint,
