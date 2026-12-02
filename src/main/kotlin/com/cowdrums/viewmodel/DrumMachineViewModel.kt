@@ -68,7 +68,7 @@ data class DrumMachineUiState(
     val soundSource: SoundSource = SoundSource.BuiltIn(BuiltInKit.ROOM),
     val loadedSoundFonts: List<LoadedSoundFont> = emptyList(),
     val isLoadingSound: Boolean = false,
-    val bassPreset: BassPreset = BassPreset.ACOUSTIC_BASS,
+    val bassPreset: BassPreset = BassPreset.FINGERED_BASS,
     val bassOctave: Int = 1,
     val bassVolume: Float = 0.80f,
     val mixer: Map<DrumInstrument, ChannelMix> = DrumInstrument.ALL.associateWith { ChannelMix() },
@@ -150,7 +150,7 @@ class DrumMachineViewModel {
 
     init {
         val defaultKit = BuiltInKit.ROOM
-        val defaultBass = BassPreset.ACOUSTIC_BASS
+        val defaultBass = BassPreset.FINGERED_BASS
         audioEngine.setMixerState(_uiState.value.mixer)
         audioEngine.setMixerEffects(_uiState.value.mixerEffects)
         audioEngine.setPadChokeGroups(_uiState.value.padConfigs.mapValues { it.value.chokeGroup })
@@ -169,14 +169,12 @@ class DrumMachineViewModel {
 
             val customPresets = repo.loadCustomPresets()
             val savedSong = repo.loadSongSections().ifEmpty { defaultDemoSong() }
-            val sf2s = repo.listLoadedSoundFonts()
             _uiState.update { state ->
                 val merged = customPresets + PresetLibrary.builtInPresets
                 state.copy(
                     allPresets = merged,
                     soundSource = SoundSource.BuiltIn(defaultKit),
-                    songSections = savedSong,
-                    loadedSoundFonts = sf2s
+                    songSections = savedSong
                 )
             }
             pushSequencerSnapshot(_uiState.value)

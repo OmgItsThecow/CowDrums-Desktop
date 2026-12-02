@@ -119,7 +119,6 @@ class DesktopPresetAndAudioTest {
             delayMix = 0.45f,
             delayFeedback = 0.55f,
             drive = 0.40f,
-            compPunch = 0.50f,
             masterVolume = 0.85f
         )
         var tailEnergy = 0.0

@@ -195,9 +195,6 @@ private fun CowDrumsDesktopApp(
                             vm.exportActivePatternMidi(it)
                         }
                     },
-                    onImportSf2 = {
-                        pickOpenSf2File()?.let { vm.importSoundFont(it) }
-                    },
                     onInstallVst3 = vm::installBundledVst3ToDaw,
                     onCheckUpdates = { vm.checkForUpdates(manual = true) },
                     onToggleLanguage = vm::toggleLanguage
@@ -352,11 +349,6 @@ private fun CowDrumsDesktopApp(
             state = state,
             onDismiss = { showKitSheet = false },
             onSelectBuiltInKit = vm::selectBuiltInKit,
-            onImportSoundFontClick = {
-                pickOpenSf2File()?.let { vm.importSoundFont(it) }
-            },
-            onSelectSoundFontPreset = vm::selectSoundFontPreset,
-            onDeleteSoundFont = vm::deleteSoundFont,
             onToggleLockKit = vm::toggleLockKit
         )
     }

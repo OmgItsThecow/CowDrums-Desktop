@@ -66,7 +66,6 @@ fun TransportBar(
     mixerOpen: Boolean,
     onExportWav: () -> Unit,
     onExportMidi: () -> Unit,
-    onImportSf2: () -> Unit,
     onInstallVst3: () -> Unit,
     onCheckUpdates: () -> Unit,
     onToggleLanguage: () -> Unit
@@ -229,13 +228,6 @@ fun TransportBar(
                             onClick = {
                                 showOverflowMenu = false
                                 onOpenMidiDialog()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(com.cowdrums.i18n.AppStrings.loadSf2, color = CowColors.TextPrimary) },
-                            onClick = {
-                                showOverflowMenu = false
-                                onImportSf2()
                             }
                         )
                         DropdownMenuItem(
