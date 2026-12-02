@@ -25,6 +25,7 @@ import com.cowdrums.model.MixerEffectParam
 import com.cowdrums.model.MixerEffects
 import com.cowdrums.model.NoteRepeatRate
 import com.cowdrums.model.PadConfig
+import com.cowdrums.model.PadGridLayout
 import com.cowdrums.model.PatternSlot
 import com.cowdrums.model.SongSection
 import com.cowdrums.model.SoundSource
@@ -79,6 +80,8 @@ data class DrumMachineUiState(
         PadConfig(chokeGroup = it.chokeGroup, midiInputNote = it.gmNote)
     },
     val midiLearnInstrument: DrumInstrument? = null,
+    val padGridLayout: PadGridLayout = PadGridLayout.GRID_4X3,
+    val padGridPage: Int = 0,
     val midiDevices: List<MidiDeviceEntry> = emptyList(),
     val selectedMidiProfileId: String = "mvave_smc_pad",
     val language: AppLanguage = AppStrings.current,
@@ -288,6 +291,19 @@ class DrumMachineViewModel {
 
     fun toggleLockKit() {
         _uiState.update { it.copy(lockKitOnPresetChange = !it.lockKitOnPresetChange) }
+    }
+
+    fun setPadGridLayout(layout: PadGridLayout) {
+        _uiState.update { it.copy(padGridLayout = layout, padGridPage = 0) }
+    }
+
+    fun stepPadGridPage(delta: Int) {
+        _uiState.update { s ->
+            val perPage = s.padGridLayout.perPage.coerceAtLeast(1)
+            val totalPages = ((DrumInstrument.ALL.size + perPage - 1) / perPage).coerceAtLeast(1)
+            val next = ((s.padGridPage + delta) % totalPages + totalPages) % totalPages
+            s.copy(padGridPage = next)
+        }
     }
 
     fun setBpm(bpm: Int) {
