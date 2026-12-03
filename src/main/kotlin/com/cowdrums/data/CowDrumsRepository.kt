@@ -41,6 +41,10 @@ class CowDrumsRepository {
         }.getOrNull()?.also { bundledSf2Cache = it }
     }
 
+    fun clearMemoryCaches() {
+        bundledSf2Cache = null
+    }
+
     fun loadCustomPresets(): List<DrumPreset> {
         if (!customPresetsFile.exists()) return emptyList()
         return runCatching {

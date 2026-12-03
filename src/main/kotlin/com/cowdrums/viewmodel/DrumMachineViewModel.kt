@@ -96,6 +96,7 @@ data class DrumMachineUiState(
     val songMode: Boolean = false,
     val songSections: List<SongSection> = emptyList(),
     val activeSongSectionIndex: Int = 0,
+    val lowRamDegradation: Boolean = false,
     val statusMessage: String? = null
 )
 
@@ -104,7 +105,9 @@ class DrumMachineViewModel {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val repo = CowDrumsRepository()
     private val kitCache = HashMap<BuiltInKit, Map<DrumInstrument, FloatArray>>()
+    private val kitCacheSampleRate = HashMap<BuiltInKit, Int>()
     private val bassCache = HashMap<BassPreset, Map<Int, FloatArray>>()
+    private val bassCacheSampleRate = HashMap<BassPreset, Int>()
     private val autoMappedDeviceIds = HashSet<String>()
 
     private val _uiState = MutableStateFlow(DrumMachineUiState())
@@ -162,13 +165,17 @@ class DrumMachineViewModel {
         audioEngine.startEngine()
 
         scope.launch(Dispatchers.IO) {
-            val realSamples = loadBuiltInKitSamples(defaultKit)
+            evaluateMemoryPressure()
+            val targetRate = currentTargetSampleRate()
+            val (realSamples, kitRate) = loadBuiltInKitSamples(defaultKit, targetRate)
             kitCache[defaultKit] = realSamples
-            audioEngine.setKitSamples(realSamples)
+            kitCacheSampleRate[defaultKit] = kitRate
+            audioEngine.setKitSamples(realSamples, kitRate)
 
-            val realBass = loadBassPresetSamples(defaultBass)
+            val (realBass, bassRate) = loadBassPresetSamples(defaultBass, targetRate)
             bassCache[defaultBass] = realBass
-            audioEngine.setBassSamples(realBass)
+            bassCacheSampleRate[defaultBass] = bassRate
+            audioEngine.setBassSamples(realBass, bassRate)
 
             val customPresets = repo.loadCustomPresets()
             val savedSong = repo.loadSongSections().ifEmpty { defaultDemoSong() }
@@ -190,6 +197,11 @@ class DrumMachineViewModel {
                 delay(2000L)
                 checkForUpdates(manual = false)
             }
+
+            while (true) {
+                delay(5000L)
+                evaluateMemoryPressure()
+            }
         }
     }
 
@@ -199,27 +211,105 @@ class DrumMachineViewModel {
         scope.cancel()
     }
 
-    private fun loadBuiltInKitSamples(kit: BuiltInKit): Map<DrumInstrument, FloatArray> {
+    private fun currentTargetSampleRate(): Int =
+        if (_uiState.value.lowRamDegradation) BuiltInKitSynthesizer.SAMPLE_RATE / 2 else BuiltInKitSynthesizer.SAMPLE_RATE
+
+    fun evaluateMemoryPressure(): Boolean {
+        val rt = Runtime.getRuntime()
+        val maxHeap = rt.maxMemory().coerceAtLeast(1L)
+        val usedHeap = (rt.totalMemory() - rt.freeMemory()).coerceAtLeast(0L)
+        val heapRatio = usedHeap.toDouble() / maxHeap.toDouble()
+        val heapHeadroom = maxHeap - usedHeap
+        val heapLow = heapRatio > 0.78 || heapHeadroom < 64L * 1024L * 1024L
+        val heapRecovered = heapRatio < 0.65 && heapHeadroom > 96L * 1024L * 1024L
+
+        var sysLow = false
+        var sysRecovered = true
+        runCatching {
+            val osBean = java.lang.management.ManagementFactory.getOperatingSystemMXBean()
+            if (osBean is com.sun.management.OperatingSystemMXBean) {
+                val total = osBean.totalMemorySize.coerceAtLeast(1L)
+                val free = osBean.freeMemorySize.coerceAtLeast(0L)
+                val freeRatio = free.toDouble() / total.toDouble()
+                sysLow = free < 512L * 1024L * 1024L || freeRatio < 0.12
+                sysRecovered = free > 768L * 1024L * 1024L && freeRatio > 0.16
+            }
+        }
+
+        val currentlyDegraded = _uiState.value.lowRamDegradation
+        val shouldDegrade = if (currentlyDegraded) {
+            !(sysRecovered && heapRecovered)
+        } else {
+            sysLow || heapLow
+        }
+
+        if (shouldDegrade != currentlyDegraded) {
+            audioEngine.setLowRamDegradation(shouldDegrade)
+            if (shouldDegrade) {
+                trimMemoryCaches()
+            }
+            _uiState.update { it.copy(lowRamDegradation = shouldDegrade) }
+        } else if (shouldDegrade && (kitCache.size > 1 || bassCache.size > 1)) {
+            trimMemoryCaches()
+        }
+        return shouldDegrade
+    }
+
+    private fun trimMemoryCaches() {
+        repo.clearMemoryCaches()
+        val activeKit = (_uiState.value.soundSource as? SoundSource.BuiltIn)?.kit
+        if (kitCache.size > 1) {
+            val keep = activeKit?.let { k -> kitCache[k]?.let { k to it } }
+            val keepRate = activeKit?.let { kitCacheSampleRate[it] }
+            kitCache.clear()
+            kitCacheSampleRate.clear()
+            if (keep != null) {
+                kitCache[keep.first] = keep.second
+                if (keepRate != null) kitCacheSampleRate[keep.first] = keepRate
+            }
+        }
+        val activeBass = _uiState.value.bassPreset
+        if (bassCache.size > 1) {
+            val keep = bassCache[activeBass]
+            val keepRate = bassCacheSampleRate[activeBass]
+            bassCache.clear()
+            bassCacheSampleRate.clear()
+            if (keep != null) {
+                bassCache[activeBass] = keep
+                if (keepRate != null) bassCacheSampleRate[activeBass] = keepRate
+            }
+        }
+    }
+
+    private fun loadBuiltInKitSamples(
+        kit: BuiltInKit,
+        targetSampleRate: Int = currentTargetSampleRate()
+    ): Pair<Map<DrumInstrument, FloatArray>, Int> {
         val sf2Bytes = repo.loadBundledSf2Bytes()
         return if (sf2Bytes != null) {
             SoundFont2Parser.loadKitSamples(
                 bytes = sf2Bytes,
                 bank = 128,
                 preset = kit.sf2Preset,
-                applyLoFi = kit.applyLoFiFilter
-            )
+                applyLoFi = kit.applyLoFiFilter,
+                targetSampleRate = targetSampleRate
+            ) to targetSampleRate
         } else {
-            BuiltInKitSynthesizer.renderKit(kit)
+            BuiltInKitSynthesizer.renderKit(kit) to BuiltInKitSynthesizer.SAMPLE_RATE
         }
     }
 
-    private fun loadBassPresetSamples(preset: BassPreset): Map<Int, FloatArray> {
-        val sf2Bytes = repo.loadBundledSf2Bytes() ?: return emptyMap()
+    private fun loadBassPresetSamples(
+        preset: BassPreset,
+        targetSampleRate: Int = currentTargetSampleRate()
+    ): Pair<Map<Int, FloatArray>, Int> {
+        val sf2Bytes = repo.loadBundledSf2Bytes() ?: return emptyMap<Int, FloatArray>() to targetSampleRate
         return SoundFont2Parser.loadBassNotes(
             bytes = sf2Bytes,
             bank = preset.bank,
-            preset = preset.gmProgram
-        )
+            preset = preset.gmProgram,
+            targetSampleRate = targetSampleRate
+        ) to targetSampleRate
     }
 
     fun togglePlay() {
@@ -467,9 +557,11 @@ class DrumMachineViewModel {
         }
 
     fun selectBuiltInKit(kit: BuiltInKit) {
+        val isLowRam = evaluateMemoryPressure()
         val cached = kitCache[kit]
         if (cached != null) {
-            audioEngine.setKitSamples(cached)
+            val rate = kitCacheSampleRate[kit] ?: BuiltInKitSynthesizer.SAMPLE_RATE
+            audioEngine.setKitSamples(cached, rate)
             _uiState.update {
                 it.copy(
                     soundSource = SoundSource.BuiltIn(kit),
@@ -480,9 +572,15 @@ class DrumMachineViewModel {
         }
         scope.launch {
             _uiState.update { it.copy(isLoadingSound = true) }
-            val samples = withContext(Dispatchers.IO) { loadBuiltInKitSamples(kit) }
+            val targetRate = if (isLowRam) BuiltInKitSynthesizer.SAMPLE_RATE / 2 else BuiltInKitSynthesizer.SAMPLE_RATE
+            val (samples, loadedRate) = withContext(Dispatchers.IO) { loadBuiltInKitSamples(kit, targetRate) }
+            if (isLowRam || _uiState.value.lowRamDegradation) {
+                kitCache.clear()
+                kitCacheSampleRate.clear()
+            }
             kitCache[kit] = samples
-            audioEngine.setKitSamples(samples)
+            kitCacheSampleRate[kit] = loadedRate
+            audioEngine.setKitSamples(samples, loadedRate)
             _uiState.update {
                 it.copy(
                     soundSource = SoundSource.BuiltIn(kit),
@@ -564,17 +662,25 @@ class DrumMachineViewModel {
     // ==================== BASS ====================
 
     fun selectBassPreset(preset: BassPreset) {
+        val isLowRam = evaluateMemoryPressure()
         val cached = bassCache[preset]
         if (cached != null) {
-            audioEngine.setBassSamples(cached)
+            val rate = bassCacheSampleRate[preset] ?: BuiltInKitSynthesizer.SAMPLE_RATE
+            audioEngine.setBassSamples(cached, rate)
             _uiState.update { it.copy(bassPreset = preset) }
             return
         }
         scope.launch {
             _uiState.update { it.copy(isLoadingSound = true, bassPreset = preset) }
-            val samples = withContext(Dispatchers.IO) { loadBassPresetSamples(preset) }
+            val targetRate = if (isLowRam) BuiltInKitSynthesizer.SAMPLE_RATE / 2 else BuiltInKitSynthesizer.SAMPLE_RATE
+            val (samples, loadedRate) = withContext(Dispatchers.IO) { loadBassPresetSamples(preset, targetRate) }
+            if (isLowRam || _uiState.value.lowRamDegradation) {
+                bassCache.clear()
+                bassCacheSampleRate.clear()
+            }
             bassCache[preset] = samples
-            audioEngine.setBassSamples(samples)
+            bassCacheSampleRate[preset] = loadedRate
+            audioEngine.setBassSamples(samples, loadedRate)
             _uiState.update { it.copy(isLoadingSound = false) }
         }
     }
@@ -870,7 +976,7 @@ class DrumMachineViewModel {
                     preset = kit.sf2Preset,
                     midiNote = targetNote,
                     applyLoFi = kit.applyLoFiFilter
-                ) ?: loadBuiltInKitSamples(kit)[instrument]
+                ) ?: loadBuiltInKitSamples(kit, BuiltInKitSynthesizer.SAMPLE_RATE).first[instrument]
             }
             if (pcm != null) {
                 audioEngine.setSinglePadSample(instrument, pcm)
@@ -921,7 +1027,11 @@ class DrumMachineViewModel {
             val pcm = withContext(Dispatchers.IO) {
                 when (src) {
                     is SoundSource.BuiltIn -> {
-                        val map = kitCache[src.kit] ?: loadBuiltInKitSamples(src.kit).also { kitCache[src.kit] = it }
+                        val map = kitCache[src.kit] ?: loadBuiltInKitSamples(src.kit).let { (loaded, rate) ->
+                            kitCache[src.kit] = loaded
+                            kitCacheSampleRate[src.kit] = rate
+                            loaded
+                        }
                         map[instrument]
                     }
                     is SoundSource.SoundFont -> {

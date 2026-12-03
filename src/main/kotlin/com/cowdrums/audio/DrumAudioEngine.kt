@@ -33,6 +33,7 @@ class DrumAudioEngine(
         const val SAMPLE_RATE = BuiltInKitSynthesizer.SAMPLE_RATE
         private const val BUFFER_FRAMES = 512
         private const val MAX_VOICES = 32
+        private const val LOW_RAM_MAX_VOICES = 12
         private const val BASS_CHOKE_GROUP = 99
     }
 
@@ -84,6 +85,12 @@ class DrumAudioEngine(
     private val bassSamples = AtomicReference<Map<Int, FloatArray>>(emptyMap())
     @Volatile
     private var bassVolume: Float = 0.80f
+    @Volatile
+    private var lowRamDegradationEnabled: Boolean = false
+    @Volatile
+    private var kitSampleRateScale: Double = 1.0
+    @Volatile
+    private var bassSampleRateScale: Double = 1.0
 
     private val mixerState = AtomicReference<Map<DrumInstrument, ChannelMix>>(
         DrumInstrument.ALL.associateWith { ChannelMix() }
@@ -120,7 +127,12 @@ class DrumAudioEngine(
         audioThread = null
     }
 
-    fun setKitSamples(samples: Map<DrumInstrument, FloatArray>) {
+    fun setLowRamDegradation(enabled: Boolean) {
+        lowRamDegradationEnabled = enabled
+    }
+
+    fun setKitSamples(samples: Map<DrumInstrument, FloatArray>, sampleRate: Int = SAMPLE_RATE) {
+        kitSampleRateScale = (sampleRate.toDouble() / SAMPLE_RATE.toDouble()).coerceIn(0.25, 2.0)
         kitSamples.set(samples)
     }
 
@@ -136,7 +148,8 @@ class DrumAudioEngine(
 
     fun currentKitSamples(): Map<DrumInstrument, FloatArray> = kitSamples.get()
 
-    fun setBassSamples(samples: Map<Int, FloatArray>) {
+    fun setBassSamples(samples: Map<Int, FloatArray>, sampleRate: Int = SAMPLE_RATE) {
+        bassSampleRateScale = (sampleRate.toDouble() / SAMPLE_RATE.toDouble()).coerceIn(0.25, 2.0)
         bassSamples.set(samples)
     }
 
@@ -205,6 +218,8 @@ class DrumAudioEngine(
         var framesUntilNextStep = 0.0
         var wasPlaying = false
         var activeFillThisBar = false
+        var heldL = 0
+        var heldR = 0
 
         try {
             while (running.get()) {
@@ -298,8 +313,19 @@ class DrumAudioEngine(
                         framesUntilNextStep -= 1.0
                     }
 
+                    val degrade = lowRamDegradationEnabled
+                    if (degrade && (frame and 1) == 1) {
+                        val bo = frame * 4
+                        byteBuffer[bo] = (heldL and 0xFF).toByte()
+                        byteBuffer[bo + 1] = ((heldL shr 8) and 0xFF).toByte()
+                        byteBuffer[bo + 2] = (heldR and 0xFF).toByte()
+                        byteBuffer[bo + 3] = ((heldR shr 8) and 0xFF).toByte()
+                        continue
+                    }
+
                     var outL = 0f
                     var outR = 0f
+                    val stepMult = if (degrade) 2.0 else 1.0
                     for (v in voices) {
                         if (!v.active) continue
                         val posInt = v.position.toInt()
@@ -307,13 +333,17 @@ class DrumAudioEngine(
                             v.active = false
                             continue
                         }
-                        val frac = (v.position - posInt).toFloat()
-                        val s0 = v.samples[posInt]
-                        val s1 = v.samples[posInt + 1]
-                        var sample = s0 + (s1 - s0) * frac
+                        var sample = if (degrade) {
+                            v.samples[posInt]
+                        } else {
+                            val frac = (v.position - posInt).toFloat()
+                            val s0 = v.samples[posInt]
+                            val s1 = v.samples[posInt + 1]
+                            s0 + (s1 - s0) * frac
+                        }
 
                         if (v.choking) {
-                            v.chokeGain -= 0.005f
+                            v.chokeGain -= if (degrade) 0.01f else 0.005f
                             if (v.chokeGain <= 0f) {
                                 v.active = false
                                 continue
@@ -323,13 +353,20 @@ class DrumAudioEngine(
 
                         outL += sample * v.gainL
                         outR += sample * v.gainR
-                        v.position += v.pitchRate
+                        v.position += v.pitchRate * stepMult
                     }
 
-                    val fx = mixerEffectsState.get()
+                    val rawFx = mixerEffectsState.get()
+                    val fx = if (degrade && (rawFx.reverbMix > 0f || rawFx.delayMix > 0f)) {
+                        rawFx.copy(reverbMix = 0f, delayMix = 0f)
+                    } else {
+                        rawFx
+                    }
                     fxProcessor.processSample(outL, outR, fx, snap?.bpm ?: 120)
                     val l = (tanh(fxProcessor.outL.toDouble()) * 32767.0).toInt().coerceIn(-32768, 32767)
                     val r = (tanh(fxProcessor.outR.toDouble()) * 32767.0).toInt().coerceIn(-32768, 32767)
+                    heldL = l
+                    heldR = r
                     val bo = frame * 4
                     byteBuffer[bo] = (l and 0xFF).toByte()
                     byteBuffer[bo + 1] = ((l shr 8) and 0xFF).toByte()
@@ -423,7 +460,7 @@ class DrumAudioEngine(
         val gain = (velocity * bassVolume).coerceIn(0f, 1.4f)
         allocateVoice(
             samples = samples,
-            pitchRate = 1.0,
+            pitchRate = bassSampleRateScale,
             gainL = gain,
             gainR = gain,
             chokeGroup = BASS_CHOKE_GROUP
@@ -452,7 +489,7 @@ class DrumAudioEngine(
         val panNorm = ((ch.pan.coerceIn(-1f, 1f) + 1f) * 0.5f) * (Math.PI / 2.0)
         val gainL = (gain * cos(panNorm)).toFloat()
         val gainR = (gain * sin(panNorm)).toFloat()
-        val pitchRate = 2.0.pow(ch.pitchSemitones.coerceIn(-12f, 12f) / 12.0)
+        val pitchRate = 2.0.pow(ch.pitchSemitones.coerceIn(-12f, 12f) / 12.0) * kitSampleRateScale
 
         allocateVoice(
             samples = samples,
@@ -480,18 +517,20 @@ class DrumAudioEngine(
         gainR: Float,
         chokeGroup: Int
     ) {
+        val maxVoices = if (lowRamDegradationEnabled) LOW_RAM_MAX_VOICES else MAX_VOICES
         var target: Voice? = null
-        for (i in 0 until MAX_VOICES) {
-            val idx = (voiceCursor + i) % MAX_VOICES
+        for (i in 0 until maxVoices) {
+            val idx = (voiceCursor + i) % maxVoices
             if (!voices[idx].active) {
                 target = voices[idx]
-                voiceCursor = (idx + 1) % MAX_VOICES
+                voiceCursor = (idx + 1) % maxVoices
                 break
             }
         }
         if (target == null) {
-            target = voices[voiceCursor]
-            voiceCursor = (voiceCursor + 1) % MAX_VOICES
+            val idx = voiceCursor % maxVoices
+            target = voices[idx]
+            voiceCursor = (idx + 1) % maxVoices
         }
         target.active = true
         target.samples = samples
