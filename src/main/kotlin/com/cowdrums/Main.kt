@@ -330,6 +330,7 @@ private fun CowDrumsDesktopApp(
                         state = state,
                         stepFlow = vm.playbackStep,
                         onTriggerBassNote = vm::triggerBassNote,
+                        onReleaseBassNote = vm::releaseBassNote,
                         onSelectBassPreset = vm::selectBassPreset,
                         onStepBassPreset = vm::stepBassPreset,
                         onStepBassOctave = vm::stepBassOctave,
