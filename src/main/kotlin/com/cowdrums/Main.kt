@@ -299,6 +299,8 @@ private fun CowDrumsDesktopApp(
                         onStepPadGridPage = vm::stepPadGridPage,
                         onSelectPadGmSound = vm::setPadGmSound,
                         onSelectPadKitOverride = vm::setPadKitOverride,
+                        onSelectPadSound = vm::setPadSound,
+                        onSetPadVolume = { inst, vol -> vm.updateChannelMix(inst) { it.copy(volume = vol) } },
                         onPickCustomWavForPad = { inst ->
                             pickOpenWavFile()?.let { vm.loadCustomWavForPad(inst, it) }
                         },
