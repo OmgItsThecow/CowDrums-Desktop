@@ -145,6 +145,7 @@ class DrumMachineViewModel {
         onNoteOn = { ch, note, vel -> onExternalMidiNoteOn(ch, note, vel) },
         onControlChange = { ch, cc, value -> onExternalMidiControlChange(ch, cc, value) },
         onPitchBend = { ch, value -> onExternalMidiPitchBend(ch, value) },
+        onTransport = { action -> handleMidiTransport(action) },
         onDevicesChanged = { devices ->
             _uiState.update { it.copy(midiDevices = devices) }
             autoDetectProfileForConnectedDevices(devices)
@@ -1444,6 +1445,27 @@ class DrumMachineViewModel {
                 audioEngine.setMixerEffects(nextFx)
                 _uiState.update { it.copy(mixerEffects = nextFx) }
             }
+            return
+        }
+
+        com.cowdrums.model.MidiTransportDecoder.decodeTransportCc(ccCode, normalizedValue)?.let {
+            handleMidiTransport(it)
+        }
+    }
+
+    private fun handleMidiTransport(action: com.cowdrums.model.MidiTransportAction) {
+        _midiActivity.value = "Transport · ${action.name}"
+        when (action) {
+            com.cowdrums.model.MidiTransportAction.PLAY_PAUSE -> togglePlay()
+            com.cowdrums.model.MidiTransportAction.START -> {
+                if (!_uiState.value.isPlaying) togglePlay()
+            }
+            com.cowdrums.model.MidiTransportAction.STOP -> stopPlayback()
+            com.cowdrums.model.MidiTransportAction.RECORD -> toggleLiveRecord()
+            com.cowdrums.model.MidiTransportAction.REWIND -> stepBuiltInKit(-1)
+            com.cowdrums.model.MidiTransportAction.FORWARD -> stepBuiltInKit(1)
+            com.cowdrums.model.MidiTransportAction.CYCLE -> toggleAutoFill()
+            com.cowdrums.model.MidiTransportAction.METRONOME -> toggleMetronome()
         }
     }
 
@@ -1471,6 +1493,11 @@ class DrumMachineViewModel {
             for (inst in matchedPads) {
                 triggerPad(inst, velocity)
             }
+            return
+        }
+
+        com.cowdrums.model.MidiTransportDecoder.decodeMackieNote(channel, note, velocity)?.let {
+            handleMidiTransport(it)
             return
         }
 

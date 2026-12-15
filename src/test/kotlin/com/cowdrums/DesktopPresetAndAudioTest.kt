@@ -99,16 +99,23 @@ class DesktopPresetAndAudioTest {
 
     @Test
     fun masterEffectsDspAndControllerFxLayoutsWork() {
-        // 1. Every Bluetooth MIDI controller profile maps all 8 Mixer FX parameters
+        // 1. M-VAVE Bluetooth MIDI controller profiles (SMC-PAD, SMK-37 Pro, SMK-25 Mini) map all FX params
         val profiles = com.cowdrums.model.MidiControllerProfiles.ALL
-        assertTrue("Expected at least 12 controller profiles", profiles.size >= 12)
+        assertEquals("Expected exactly 3 M-VAVE controller profiles", 3, profiles.size)
         for (p in profiles) {
-            assertEquals("Profile ${p.id} must map all 8 FX params", com.cowdrums.model.MixerEffectParam.entries.size, p.fxMappings.size)
+            assertEquals("M-VAVE", p.brand)
+            assertEquals("Profile ${p.id} must map all FX params", com.cowdrums.model.MixerEffectParam.entries.size, p.fxMappings.size)
             for ((param, binding) in p.fxMappings) {
                 assertTrue("Unassigned FX $param on ${p.id}", binding.isAssigned)
                 assertTrue("Empty hardware label on ${p.id}/$param", binding.hardwareLabel.isNotBlank())
             }
         }
+        assertEquals(com.cowdrums.model.MidiTransportAction.PLAY_PAUSE, com.cowdrums.model.MidiTransportDecoder.decodeMackieNote(0, 94, 1.0f))
+        assertEquals(com.cowdrums.model.MidiTransportAction.STOP, com.cowdrums.model.MidiTransportDecoder.decodeMackieNote(0, 93, 1.0f))
+        assertEquals(com.cowdrums.model.MidiTransportAction.RECORD, com.cowdrums.model.MidiTransportDecoder.decodeMackieNote(0, 95, 1.0f))
+        assertEquals(com.cowdrums.model.MidiTransportAction.PLAY_PAUSE, com.cowdrums.model.MidiTransportDecoder.decodeMmcSysEx(listOf(0xF0, 0x7F, 0x7F, 0x06, 0x02, 0xF7)))
+        assertEquals(com.cowdrums.model.MidiTransportAction.STOP, com.cowdrums.model.MidiTransportDecoder.decodeRealtime(0xFC))
+        assertEquals(com.cowdrums.model.MidiTransportAction.PLAY_PAUSE, com.cowdrums.model.MidiTransportDecoder.decodeTransportCc(118, 1.0f))
 
         // 2. Real-time MasterEffectsProcessor produces clean, non-NaN stereo output with Filter, Drive, Reverb, Delay, Punch
         val dsp = com.cowdrums.audio.MasterEffectsProcessor(44100)
