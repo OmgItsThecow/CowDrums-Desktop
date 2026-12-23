@@ -1,3 +1,5 @@
+[English](README.md) | [Español](README.es.md)
+
 # CowDrums Desktop (Windows & Linux) + VST3
 
 The **Windows & Linux** desktop edition of **CowDrums** — a minimalist SoundFont (`.sf2`) drum machine, bass workstation, and native **VST3 plugin** built with **Kotlin + Compose Multiplatform Desktop** and **JUCE 8**.
